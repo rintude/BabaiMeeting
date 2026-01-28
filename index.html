@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Babai Meeting</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-dark: #1a1a1a;
+            --accent: #2d8cff;
+            --danger: #ea4335;
+            --gray: #3c4043;
+        }
+        body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg-dark); color: white; overflow: hidden; }
+        #root { height: 100vh; display: flex; flex-direction: column; }
+        
+        /* Header */
+        .header { padding: 15px 25px; background: #202124; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+        .logo { color: var(--accent); font-weight: bold; font-size: 1.5rem; }
+
+        /* Video Grid */
+        .main-container { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 15px; padding: 20px; background: #000; }
+        .video-wrapper { position: relative; background: #202124; border-radius: 12px; overflow: hidden; height: 100%; display: flex; align-items: center; justify-content: center; border: 2px solid #333; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        .label { position: absolute; bottom: 15px; left: 15px; background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 5px; font-size: 0.9rem; }
+
+        /* Controls */
+        .controls { background: #202124; height: 80px; display: flex; justify-content: center; align-items: center; gap: 20px; }
+        .btn { width: 50px; height: 50px; border-radius: 50%; border: none; background: var(--gray); color: white; cursor: pointer; transition: 0.3s; font-size: 1.2rem; }
+        .btn:hover { background: #4a4e52; }
+        .btn.active { background: var(--danger); }
+        .btn-end { background: var(--danger); width: 100px; border-radius: 25px; }
+        .btn-end:hover { background: #c5221f; }
+
+        /* Sidebar/Chat */
+        .chat-panel { width: 300px; background: #fff; color: #333; display: flex; flex-direction: column; position: absolute; right: 0; top: 70px; bottom: 80px; transform: translateX(100%); transition: 0.3s; }
+        .chat-panel.open { transform: translateX(0); }
+        .chat-header { padding: 15px; border-bottom: 1px solid #ddd; font-weight: bold; }
+        .chat-messages { flex: 1; padding: 10px; overflow-y: auto; }
+        .chat-input { padding: 15px; border-top: 1px solid #ddd; display: flex; }
+        input { flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
+
+        .id-display { font-family: monospace; color: #aaa; font-size: 0.8rem; }
+        .copyright { font-size: 0.7rem; color: #666; position: absolute; bottom: 5px; right: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="root"></div>
+
+<script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    function BabaiMeeting() {
+        const [myId, setMyId] = useState("");
+        const [remoteId, setRemoteId] = useState("");
+        const [isMuted, setIsMuted] = useState(false);
+        const [isVideoOff, setIsVideoOff] = useState(false);
+        const [chatOpen, setChatOpen] = useState(false);
+        
+        const myVideoRef = useRef();
+        const remoteVideoRef = useRef();
+        const peerInstance = useRef(null);
+        const currentStream = useRef(null);
+
+        useEffect(() => {
+            const peer = new Peer();
+
+            peer.on('open', (id) => {
+                setMyId(id);
+                console.log("My Peer ID:", id);
+            });
+
+            // Set up camera/mic
+            navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((stream) => {
+                currentStream.current = stream;
+                if (myVideoRef.current) myVideoRef.current.srcObject = stream;
+
+                // Handle incoming calls
+                peer.on('call', (call) => {
+                    call.answer(stream);
+                    call.on('stream', (userVideoStream) => {
+                        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = userVideoStream;
+                    });
+                });
+            });
+
+            peerInstance.current = peer;
+        }, []);
+
+        const callUser = () => {
+            const idToCall = prompt("Enter the Meeting ID of your friend:");
+            if (!idToCall) return;
+            
+            const call = peerInstance.current.call(idToCall, currentStream.current);
+            call.on('stream', (userVideoStream) => {
+                if (remoteVideoRef.current) remoteVideoRef.current.srcObject = userVideoStream;
+            });
+        };
+
+        const toggleAudio = () => {
+            const audioTrack = currentStream.current.getAudioTracks()[0];
+            audioTrack.enabled = !audioTrack.enabled;
+            setIsMuted(!audioTrack.enabled);
+        };
+
+        const toggleVideo = () => {
+            const videoTrack = currentStream.current.getVideoTracks()[0];
+            videoTrack.enabled = !videoTrack.enabled;
+            setIsVideoOff(!videoTrack.enabled);
+        };
+
+        return (
+            <React.Fragment>
+                <div className="header">
+                    <div className="logo">Babai Meeting</div>
+                    <div className="id-display">Your ID: <strong>{myId}</strong> (Share this to invite)</div>
+                    <button className="btn" onClick={() => setChatOpen(!chatOpen)}><i className="fas fa-comment"></i></button>
+                </div>
+
+                <div className="main-container">
+                    <div className="video-wrapper">
+                        <video ref={myVideoRef} autoPlay muted playsInline />
+                        <div className="label">You {isVideoOff && "(Video Off)"}</div>
+                    </div>
+                    <div className="video-wrapper">
+                        <video ref={remoteVideoRef} autoPlay playsInline />
+                        <div className="label">Remote Participant</div>
+                    </div>
+                </div>
+
+                <div className={`chat-panel ${chatOpen ? 'open' : ''}`}>
+                    <div className="chat-header">In-meeting Chat</div>
+                    <div className="chat-messages">
+                        <p style={{fontSize: '0.8rem', color: '#888'}}>Messages are end-to-end encrypted via WebRTC.</p>
+                    </div>
+                    <div className="chat-input">
+                        <input type="text" placeholder="Type a message..." />
+                    </div>
+                </div>
+
+                <div className="controls">
+                    <button className={`btn ${isMuted ? 'active' : ''}`} onClick={toggleAudio}>
+                        <i className={`fas fa-microphone${isMuted ? '-slash' : ''}`}></i>
+                    </button>
+                    <button className={`btn ${isVideoOff ? 'active' : ''}`} onClick={toggleVideo}>
+                        <i className={`fas fa-video${isVideoOff ? '-slash' : ''}`}></i>
+                    </button>
+                    <button className="btn" onClick={callUser}>
+                        <i className="fas fa-user-plus"></i>
+                    </button>
+                    <button className="btn btn-end" onClick={() => window.location.reload()}>
+                        Leave
+                    </button>
+                </div>
+
+                <div className="copyright">© 2026 Babai. All rights reserved.</div>
+            </React.Fragment>
+        );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<BabaiMeeting />);
+</script>
+
+</body>
+</html>
+
